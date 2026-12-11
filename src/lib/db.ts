@@ -54,7 +54,9 @@ function createLocalDb(): Db {
       return out.slice() as unknown as Tables[typeof table][];
     },
     insert(table, newRows) {
-      put(table, [...rows(table), ...(newRows as unknown as Row[])]);
+      // Same as the cloud: a row that is already there is left alone (no duplicates).
+      const have = new Set(rows(table).map((r) => r.id));
+      put(table, [...rows(table), ...(newRows as unknown as Row[]).filter((r) => !have.has(r.id))]);
     },
     update(table, id, patch) {
       put(table, rows(table).map((r) => (r.id === id ? { ...r, ...patch } : r)));

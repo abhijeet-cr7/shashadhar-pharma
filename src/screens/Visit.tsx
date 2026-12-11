@@ -548,7 +548,7 @@ type Line = { id: string | null; medicineId: string; qty: string; rate: string }
 
 /** Change a finished visit: what was bought (quantity, rate), notes, or delete it. */
 function EditVisitSheet({ visitId, onClose }: { visitId: string; onClose(): void }) {
-  const { data, addPurchase, updatePurchase, removePurchase, removeNote, removeVisit, notify } = useStore();
+  const { data, addPurchase, updatePurchase, removePurchase, removeNote, removeVisit, notify, group } = useStore();
   const visit = data.visits.find((v) => v.id === visitId);
   const med = useMemo(() => new Map(data.medicines.map((m) => [m.id, m])), [data.medicines]);
   const saved = useMemo(() => data.purchases.filter((p) => p.visit_id === visitId), [data.purchases, visitId]);
@@ -566,6 +566,7 @@ function EditVisitSheet({ visitId, onClose }: { visitId: string; onClose(): void
 
   const save = () => {
     if (bad) return;
+    group(`Changed visit to ${wholesaler}`);
     const keep = new Set(lines.map((l) => l.id).filter(Boolean));
     saved.filter((p) => !keep.has(p.id)).forEach((p) => removePurchase(p.id));
     for (const l of lines) {

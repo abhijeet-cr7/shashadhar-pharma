@@ -73,3 +73,15 @@ export const IconCross = () => (
     <path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z" />
   </Svg>
 );
+export const IconUndo = () => (
+  <Svg>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Svg>
+);
+export const IconRedo = () => (
+  <Svg>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </Svg>
+);

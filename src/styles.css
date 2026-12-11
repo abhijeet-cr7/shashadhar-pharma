@@ -337,6 +337,11 @@ button { cursor: pointer; }
 .sync i { width: 8px; height: 8px; border-radius: 4px; background: var(--good); }
 .sync.waiting i { background: #c98a00; }
 .sync.error i { background: var(--bad); }
+/* On small phones a healthy sync shows only its dot, leaving room for undo / redo. */
+@media (max-width: 480px) { .sync.ok .sync-text { display: none; } }
+
+.history-btns { display: flex; gap: 2px; padding: 0 4px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.icon-btn:disabled { opacity: 0.3; cursor: default; }
 
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 40;

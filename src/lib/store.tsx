@@ -72,7 +72,30 @@ interface Store {
   updateWholesaler(id: string, patch: Partial<Wholesaler>): void;
   finishVisit(d: VisitDraft, toNumber: (v: string) => number | null): void;
   replaceAll(d: AppData): void;
+  /** What the undo / redo buttons would do next, or null when there is nothing. */
+  undoLabel: string | null;
+  redoLabel: string | null;
+  undo(): void;
+  redo(): void;
+  /** Make everything the current tap changes one undo step with this name. */
+  group(label: string): void;
 }
+
+type Row = { id: string } & Record<string, unknown>;
+
+/** One basic change to the data, with what is needed to reverse it. */
+type Change =
+  | { kind: 'insert'; table: TableName; rows: Row[] }
+  | { kind: 'patch'; table: TableName; id: string; before: Record<string, unknown> | null; after: Record<string, unknown> }
+  | { kind: 'remove'; table: TableName; row: Row };
+
+/** Everything one tap did (a sale, a finished visit…), undone or redone together. */
+interface HistoryEntry {
+  label: string;
+  changes: Change[];
+}
+
+const HISTORY_LIMIT = 30;
 
 const Ctx = createContext<Store | null>(null);
 
@@ -89,6 +112,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sync, setSync] = useState({ pending: db.pendingCount(), error: db.lastError() });
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const [history, setHistory] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
+  /** The entry being filled by the current tap; closed at the end of it. */
+  const openEntry = useRef<HistoryEntry | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -135,17 +161,85 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [data, loading]);
 
   const store = useMemo<Store>(() => {
+    const rowsOf = (table: TableName) => data[table] as unknown as Row[];
+    const medName = (id: string) => data.medicines.find((m) => m.id === id)?.name ?? 'medicine';
+
+    // ---- raw changes: screen + database, nothing recorded ----
+    function rawInsert(table: TableName, rows: Row[]) {
+      if (rows.length === 0) return;
+      setData((d) => {
+        const ids = new Set(rows.map((r) => r.id));
+        const kept = (d[table] as unknown as Row[]).filter((r) => !ids.has(r.id));
+        return { ...d, [table]: [...kept, ...rows] };
+      });
+      db.insert(table, rows as never);
+    }
+    function rawPatch(table: TableName, id: string, p: Record<string, unknown>) {
+      setData((d) => ({ ...d, [table]: (d[table] as unknown as Row[]).map((r) => (r.id === id ? { ...r, ...p } : r)) }));
+      db.update(table, id, p as never);
+    }
+    function rawRemove(table: TableName, id: string) {
+      setData((d) => ({ ...d, [table]: (d[table] as unknown as Row[]).filter((r) => r.id !== id) }));
+      db.remove(table, id);
+    }
+
+    // ---- recorded changes ----
+    /**
+     * Start (or join) the history entry for this tap. Everything changed until the tap's code
+     * finishes becomes one undo step, e.g. a sale that also sets the medicine's price.
+     */
+    function begin(label: string) {
+      if (openEntry.current) return;
+      const entry: HistoryEntry = { label, changes: [] };
+      openEntry.current = entry;
+      queueMicrotask(() => {
+        openEntry.current = null;
+        if (entry.changes.length > 0)
+          setHistory((h) => ({ undo: [...h.undo, entry].slice(-HISTORY_LIMIT), redo: [] }));
+      });
+    }
+    const record = (c: Change) => openEntry.current?.changes.push(c);
+
     function insert<T extends TableName>(table: T, rows: Tables[T][]) {
       if (rows.length === 0) return;
-      setData((d) => ({ ...d, [table]: [...d[table], ...rows] }));
-      db.insert(table, rows);
+      const copy = rows.map((r) => ({ ...r })) as unknown as Row[];
+      rawInsert(table, copy);
+      record({ kind: 'insert', table, rows: copy });
     }
     function patch<T extends TableName>(table: T, id: string, p: Partial<Tables[T]>) {
-      setData((d) => ({ ...d, [table]: (d[table] as Tables[T][]).map((r) => (r.id === id ? { ...r, ...p } : r)) }));
-      db.update(table, id, p);
+      const after = { ...p } as Record<string, unknown>;
+      const row = rowsOf(table).find((r) => r.id === id);
+      // A row added in this same tap has no "before": undoing the tap removes it anyway.
+      const before = row ? Object.fromEntries(Object.keys(after).map((k) => [k, row[k] ?? null])) : null;
+      rawPatch(table, id, after);
+      record({ kind: 'patch', table, id, before, after });
+    }
+    function remove(table: TableName, id: string) {
+      const row = rowsOf(table).find((r) => r.id === id);
+      rawRemove(table, id);
+      if (row) record({ kind: 'remove', table, row: { ...row } });
+    }
+
+    function undoEntry(e: HistoryEntry) {
+      // Reverse order, so linked rows come back parent first and go away child first.
+      for (const c of [...e.changes].reverse()) {
+        if (c.kind === 'insert') [...c.rows].reverse().forEach((r) => rawRemove(c.table, r.id));
+        else if (c.kind === 'patch') {
+          if (c.before) rawPatch(c.table, c.id, c.before);
+        } else rawInsert(c.table, [c.row]);
+      }
+    }
+    function redoEntry(e: HistoryEntry) {
+      for (const c of e.changes) {
+        if (c.kind === 'insert') rawInsert(c.table, c.rows);
+        else if (c.kind === 'patch') rawPatch(c.table, c.id, c.after);
+        else rawRemove(c.table, c.row.id);
+      }
     }
 
     function setRequestStatus(id: string, status: RequestStatus, wholesalerId?: string | null) {
+      const r = data.requests.find((x) => x.id === id);
+      begin(`Order marked ${status}: ${r ? medName(r.medicine_id) : 'order'}`);
       const p: Partial<CustomerRequest> = { status, updated_at: nowIso() };
       if (wholesalerId !== undefined) p.wholesaler_id = wholesalerId;
       // Personal details are not kept once the order is closed.
@@ -155,6 +249,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       patch('requests', id, p);
     }
+
+    const undoTop = history.undo[history.undo.length - 1];
+    const redoTop = history.redo[history.redo.length - 1];
 
     return {
       data,
@@ -166,19 +263,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       notify,
       reload,
 
+      group: begin,
+      undoLabel: undoTop?.label ?? null,
+      redoLabel: redoTop?.label ?? null,
+      undo() {
+        if (!undoTop) return;
+        undoEntry(undoTop);
+        setHistory((h) => ({ undo: h.undo.slice(0, -1), redo: [...h.redo, undoTop] }));
+        notify(`Undone: ${undoTop.label}`);
+      },
+      redo() {
+        if (!redoTop) return;
+        redoEntry(redoTop);
+        setHistory((h) => ({ undo: [...h.undo, redoTop], redo: h.redo.slice(0, -1) }));
+        notify(`Redone: ${redoTop.label}`);
+      },
+
       addMedicine(m) {
         const row: Medicine = { id: uid(), created_at: nowIso(), ...m, name: m.name.trim() };
+        begin(`Added medicine ${row.name}`);
         insert('medicines', [row]);
         return row;
       },
-      updateMedicine: (id, p) => patch('medicines', id, p),
+      updateMedicine(id, p) {
+        begin(`Changed ${medName(id)}`);
+        patch('medicines', id, p);
+      },
 
       addSale(medicineId, qty, amount) {
+        begin(`Sale: ${medName(medicineId)} × ${qty}`);
         insert('sales', [{ id: uid(), medicine_id: medicineId, qty, amount, sold_at: nowIso() }]);
       },
       removeSale(id) {
-        setData((d) => ({ ...d, sales: d.sales.filter((s) => s.id !== id) }));
-        db.remove('sales', id);
+        const s = data.sales.find((x) => x.id === id);
+        begin(`Removed sale${s ? `: ${medName(s.medicine_id)}` : ''}`);
+        remove('sales', id);
       },
 
       addRequest(r) {
@@ -195,15 +314,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           created_at: now,
           updated_at: now,
         };
+        begin(`Not in stock: ${medName(r.medicineId)}`);
         insert('requests', [row]);
       },
       setRequestStatus,
       removeRequest(id) {
-        setData((d) => ({ ...d, requests: d.requests.filter((r) => r.id !== id) }));
-        db.remove('requests', id);
+        const r = data.requests.find((x) => x.id === id);
+        begin(`Removed entry${r ? `: ${medName(r.medicine_id)}` : ''}`);
+        remove('requests', id);
       },
 
       addPurchase(visit, medicineId, qty, rate) {
+        begin(`Added ${medName(medicineId)} to a visit`);
         insert('purchases', [
           {
             id: uid(),
@@ -219,42 +341,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       updatePurchase(id, p) {
         const old = data.purchases.find((x) => x.id === id);
+        begin(`Changed ${old ? medName(old.medicine_id) : 'an item'} in a visit`);
         patch('purchases', id, p);
         if (old && old.rate !== p.rate) patch('medicines', old.medicine_id, { buy_price: p.rate });
       },
       removePurchase(id) {
-        setData((d) => ({ ...d, purchases: d.purchases.filter((x) => x.id !== id) }));
-        db.remove('purchases', id);
+        const old = data.purchases.find((x) => x.id === id);
+        begin(`Removed ${old ? medName(old.medicine_id) : 'an item'} from a visit`);
+        remove('purchases', id);
       },
       removeNote(id) {
-        setData((d) => ({ ...d, visit_notes: d.visit_notes.filter((x) => x.id !== id) }));
-        db.remove('visit_notes', id);
+        begin('Removed a visit note');
+        remove('visit_notes', id);
       },
       removeVisit(id) {
+        begin('Deleted a wholesaler visit');
         // Children first: the database will not delete a visit that still has rows pointing at it.
-        const purchases = data.purchases.filter((x) => x.visit_id === id).map((x) => x.id);
-        const notes = data.visit_notes.filter((x) => x.visit_id === id).map((x) => x.id);
-        setData((d) => ({
-          ...d,
-          purchases: d.purchases.filter((x) => x.visit_id !== id),
-          visit_notes: d.visit_notes.filter((x) => x.visit_id !== id),
-          visits: d.visits.filter((v) => v.id !== id),
-        }));
-        purchases.forEach((x) => db.remove('purchases', x));
-        notes.forEach((x) => db.remove('visit_notes', x));
-        db.remove('visits', id);
+        data.purchases.filter((x) => x.visit_id === id).forEach((x) => remove('purchases', x.id));
+        data.visit_notes.filter((x) => x.visit_id === id).forEach((x) => remove('visit_notes', x.id));
+        remove('visits', id);
       },
 
       addWholesaler(name, phone) {
         const row: Wholesaler = { id: uid(), name: name.trim(), phone: phone.trim() || null, created_at: nowIso() };
+        begin(`Added wholesaler ${row.name}`);
         insert('wholesalers', [row]);
         return row;
       },
-      updateWholesaler: (id, p) => patch('wholesalers', id, p),
+      updateWholesaler(id, p) {
+        begin('Changed a wholesaler');
+        patch('wholesalers', id, p);
+      },
 
       finishVisit(d, toNumber) {
         const now = nowIso();
         const w = d.wholesalerId;
+        begin(`Visit to ${data.wholesalers.find((x) => x.id === w)?.name ?? 'wholesaler'}`);
         insert('visits', [{ id: d.id, wholesaler_id: w, visited_at: d.startedAt }]);
 
         const purchases: Tables['purchases'][] = [];
@@ -317,10 +439,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       replaceAll(d) {
+        // Sample data / clear everything: earlier steps no longer apply.
+        setHistory({ undo: [], redo: [] });
         setData(d);
       },
     };
-  }, [data, loading, loadError, sync, toast, notify, reload]);
+  }, [data, loading, loadError, sync, toast, notify, reload, history]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

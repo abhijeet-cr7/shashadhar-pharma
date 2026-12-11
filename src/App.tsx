@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { IconCross, IconOrders, IconRupee, IconSettings, IconToday, IconTrend, IconTruck } from './components/Icons';
+import { IconCross, IconOrders, IconRedo, IconRupee, IconSettings, IconToday, IconTrend, IconTruck, IconUndo } from './components/Icons';
 import { db } from './lib/db';
 import { longDate } from './lib/format';
 import { StoreProvider, useStore } from './lib/store';
@@ -45,7 +45,7 @@ export function App() {
 }
 
 function Shell() {
-  const { data, loading, loadError, pending, syncError, toast } = useStore();
+  const { data, loading, loadError, pending, syncError, toast, undo, redo, undoLabel, redoLabel } = useStore();
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('tab') as Tab | null) ?? 'today');
   const [shopName, setShopNameState] = useState(() => localStorage.getItem(SHOP_KEY) ?? 'My Medical Store');
   const setShopName = (s: string) => {
@@ -91,9 +91,29 @@ function Shell() {
             <div className="date date-in-bar">{longDate(new Date())}</div>
           </div>
           <div className="spacer" />
-          <span className={`sync ${syncState}`} title={syncError ?? undefined}>
-            <i /> {syncText}
+          <span className={`sync ${syncState || 'ok'}`} title={syncError ?? syncText}>
+            <i /> <span className="sync-text">{syncText}</span>
           </span>
+          <div className="history-btns">
+            <button
+              className="icon-btn"
+              onClick={undo}
+              disabled={!undoLabel}
+              aria-label={undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
+              title={undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
+            >
+              <IconUndo />
+            </button>
+            <button
+              className="icon-btn"
+              onClick={redo}
+              disabled={!redoLabel}
+              aria-label={redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
+              title={redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
+            >
+              <IconRedo />
+            </button>
+          </div>
           <button
             className="icon-btn"
             aria-label="Settings"
