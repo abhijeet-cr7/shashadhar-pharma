@@ -222,6 +222,18 @@ button { cursor: pointer; }
 }
 .chip[aria-pressed='true'] { border-color: var(--brand); background: var(--brand-tint); color: var(--brand-dark); font-weight: 600; }
 .chip svg { width: 16px; height: 16px; }
+/* One scrolling row of chips under a search box, instead of wrapping into many lines. */
+.chips-scroll { flex-wrap: nowrap; overflow-x: auto; margin: 10px -2px 4px; padding: 2px 2px 6px; scrollbar-width: none; }
+.chips-scroll::-webkit-scrollbar { display: none; }
+.chips-scroll .chip { flex: none; white-space: nowrap; }
+.list-heading {
+  margin: 14px 0 2px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.form-note {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 8px;
+  background: var(--brand-tint); color: var(--brand-dark); font-size: 0.875rem;
+}
 
 .check { display: flex; align-items: center; gap: 12px; min-height: var(--tap); font-weight: 500; }
 .check input { width: 22px; height: 22px; accent-color: var(--brand); }
