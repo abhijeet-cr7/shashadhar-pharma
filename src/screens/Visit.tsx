@@ -1,3 +1,4 @@
+import { RupeeInput } from '../components/RupeeInput';
 import { useEffect, useMemo, useState } from 'react';
 import { IconPlus, IconTruck, IconX } from '../components/Icons';
 import { MedicinePicker } from '../components/MedicinePicker';
@@ -296,10 +297,8 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
                         </label>
                         <label className="field" style={{ margin: 0 }}>
                           <span>Rate per {item.medicine.unit}</span>
-                          <input
-                            className="input num"
-                            inputMode="decimal"
-                            placeholder="₹"
+                          <RupeeInput
+                            placeholder="0"
                             value={ans.rate}
                             onChange={(e) =>
                               update({ items: { ...draft.items, [item.medicine.id]: { ...ans, rate: e.target.value } } })
@@ -349,10 +348,8 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
                     </label>
                     <label className="field" style={{ margin: 0 }}>
                       <span>Rate per {m?.unit ?? 'one'}</span>
-                      <input
-                        className="input num"
-                        inputMode="decimal"
-                        placeholder="₹"
+                      <RupeeInput
+                        placeholder="0"
                         value={x.rate}
                         onChange={(e) => set({ rate: e.target.value })}
                       />
@@ -386,11 +383,10 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
               {needRate.map((m) => (
                 <li key={m.id} className="row">
                   <span className="grow title">{m.name}</span>
-                  <input
-                    className="input compact num"
-                    style={{ width: 120 }}
-                    inputMode="decimal"
-                    placeholder={`₹ per ${m.unit}`}
+                  <RupeeInput
+                    className="compact"
+                    fieldStyle={{ width: 130 }}
+                    placeholder={`per ${m.unit}`}
                     aria-label={`Rate for ${m.name}`}
                     value={draft.rates[m.id] ?? ''}
                     onChange={(e) => update({ rates: { ...draft.rates, [m.id]: e.target.value } })}

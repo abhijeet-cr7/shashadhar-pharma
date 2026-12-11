@@ -1,3 +1,4 @@
+import { RupeeInput } from '../components/RupeeInput';
 import { useMemo, useState } from 'react';
 import { IconPlus, IconX } from '../components/Icons';
 import { MedicinePicker } from '../components/MedicinePicker';
@@ -175,9 +176,7 @@ function SellSheet({ onClose }: { onClose(): void }) {
       </div>
       <label className="field">
         <span>Amount taken</span>
-        <input
-          className="input num"
-          inputMode="decimal"
+        <RupeeInput
           value={shown}
           onChange={(e) => {
             setEdited(true);

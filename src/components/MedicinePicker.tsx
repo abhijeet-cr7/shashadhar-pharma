@@ -1,3 +1,4 @@
+import { RupeeInput } from './RupeeInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { searchMedicines } from '../lib/calc';
 import { num, price } from '../lib/format';
@@ -201,10 +202,8 @@ export function MedicineForm({ initial, priceRequired, submitLabel, onSubmit, on
       <div className="fields-2">
         <label className="field">
           <span>Selling price (MRP)</span>
-          <input
-            className="input num"
-            inputMode="decimal"
-            placeholder="₹ per one"
+          <RupeeInput
+            placeholder="per one"
             value={mrp}
             onChange={(e) => setMrp(e.target.value)}
           />
@@ -212,10 +211,8 @@ export function MedicineForm({ initial, priceRequired, submitLabel, onSubmit, on
         </label>
         <label className="field">
           <span>Buying price</span>
-          <input
-            className="input num"
-            inputMode="decimal"
-            placeholder="₹ per one"
+          <RupeeInput
+            placeholder="per one"
             value={buy}
             onChange={(e) => setBuy(e.target.value)}
           />
