@@ -259,6 +259,7 @@ button { cursor: pointer; }
 .today-grid { display: grid; gap: 16px; }
 @media (min-width: 900px) {
   .today-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; }
+  .today-grid > .panel + .panel { margin-top: 0; }
 }
 
 .order-card { padding: 14px 16px; }
