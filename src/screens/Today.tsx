@@ -16,6 +16,9 @@ export function Today() {
   const names = useMemo(() => new Map(data.medicines.map((m) => [m.id, m])), [data.medicines]);
   const sales = data.sales.filter((s) => ts(s.sold_at) >= start).sort((a, b) => ts(b.sold_at) - ts(a.sold_at));
   const away = data.requests.filter((r) => ts(r.created_at) >= start).sort((a, b) => ts(b.created_at) - ts(a.created_at));
+  // A customer who came back and collected was not lost after all.
+  const stillAway = away.filter((r) => r.status !== 'collected').length;
+  const wonBack = away.length - stillAway;
   const total = sales.reduce((s, x) => s + x.amount, 0);
 
   return (
@@ -28,8 +31,14 @@ export function Today() {
         </div>
         <div className="stat">
           <div className="label">Turned away today</div>
-          <div className={`value${away.length ? ' bad' : ''}`}>{away.length}</div>
-          <div className="hint">{away.length ? 'In Orders, under Pending' : 'No one so far'}</div>
+          <div className={`value${stillAway ? ' bad' : ''}`}>{stillAway}</div>
+          <div className="hint">
+            {wonBack > 0
+              ? `${wonBack} came back and collected`
+              : stillAway
+                ? 'In Orders, under Pending'
+                : 'No one so far'}
+          </div>
         </div>
       </div>
 
@@ -115,10 +124,16 @@ export function Today() {
                         <span className="meta" style={{ display: 'block' }}>
                           {r.qty} {m?.unit ?? ''}
                           {r.qty === 1 ? '' : 's'} ·{' '}
-                          {r.customer_name ?? (r.will_return ? 'Customer will come back' : 'To get in stock')}
+                          {r.status === 'collected'
+                            ? `Asked at ${clock(r.created_at)}`
+                            : (r.customer_name ?? (r.will_return ? 'Customer will come back' : 'To get in stock'))}
                         </span>
                       </span>
-                      <span className="muted small num">{clock(r.created_at)}</span>
+                      {r.status === 'collected' ? (
+                        <span className="tag good">Collected</span>
+                      ) : (
+                        <span className="muted small num">{clock(r.created_at)}</span>
+                      )}
                     </button>
                     {open && (
                       <div className="btn-row" style={{ padding: '0 16px 12px' }}>
