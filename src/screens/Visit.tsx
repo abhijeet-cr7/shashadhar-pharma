@@ -74,6 +74,7 @@ export function Visit() {
 function ChooseWholesaler({ onStart }: { onStart(w: Wholesaler): void }) {
   const { data, addWholesaler } = useStore();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const waiting = shoppingList(data.requests, data.medicines);
@@ -135,25 +136,32 @@ function ChooseWholesaler({ onStart }: { onStart(w: Wholesaler): void }) {
         <section className="panel">
           <div className="panel-head">
             <h2>Recent visits</h2>
+            <span className="muted small">Tap one to change it</span>
           </div>
           <ul className="list">
             {recent.map((v) => {
               const bought = data.purchases.filter((p) => p.visit_id === v.id).length;
               return (
-                <li key={v.id} className="row">
-                  <span className="grow">
-                    <span className="title">{wName.get(v.wholesaler_id) ?? 'Wholesaler'}</span>
-                    <span className="meta" style={{ display: 'block' }}>
-                      {plural(bought, 'item')} bought
+                <li key={v.id}>
+                  <button className="row row-button" onClick={() => setEditing(v.id)}>
+                    <span className="grow">
+                      <span className="title">{wName.get(v.wholesaler_id) ?? 'Wholesaler'}</span>
+                      <span className="meta" style={{ display: 'block' }}>
+                        {plural(bought, 'item')} bought · {ago(v.visited_at)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="muted small">{ago(v.visited_at)}</span>
+                    <span className="muted small" style={{ color: 'var(--brand)' }}>
+                      Edit
+                    </span>
+                  </button>
                 </li>
               );
             })}
           </ul>
         </section>
       )}
+
+      {editing && <EditVisitSheet visitId={editing} onClose={() => setEditing(null)} />}
 
       {adding && (
         <Sheet
@@ -242,12 +250,18 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
           <h2>
             <span className="step">{++step}</span> Customers are waiting for
           </h2>
-          <p>Bought it now, they will send it, or they do not have it.</p>
+          <p>Bought it now, they will send it, or they do not have it. Tap again to undo.</p>
           <section className="panel">
             <ul className="list">
               {list.map((item) => {
                 const ans = draft.items[item.medicine.id];
-                const set = (action: 'bought' | 'deliver' | 'none') =>
+                const set = (action: 'bought' | 'deliver' | 'none') => {
+                  if (ans?.action === action) {
+                    // Tapped the chosen answer again: undo it.
+                    const { [item.medicine.id]: _cleared, ...rest } = draft.items;
+                    update({ items: rest });
+                    return;
+                  }
                   update({
                     items: {
                       ...draft.items,
@@ -258,6 +272,7 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
                       },
                     },
                   });
+                };
                 return (
                   <li key={item.medicine.id} className="buy-item">
                     <div className="head">
@@ -517,6 +532,173 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
         </Sheet>
       )}
     </div>
+  );
+}
+
+const NOTE_LABEL: Record<NoteKind, string> = {
+  short: 'Not available',
+  hot: 'Selling fast',
+  rising: 'Selling more',
+  category: 'Money-making type',
+  new: 'New launch',
+  price: 'Going short / price up',
+};
+
+type Line = { id: string | null; medicineId: string; qty: string; rate: string };
+
+/** Change a finished visit: what was bought (quantity, rate), notes, or delete it. */
+function EditVisitSheet({ visitId, onClose }: { visitId: string; onClose(): void }) {
+  const { data, addPurchase, updatePurchase, removePurchase, removeNote, removeVisit, notify } = useStore();
+  const visit = data.visits.find((v) => v.id === visitId);
+  const med = useMemo(() => new Map(data.medicines.map((m) => [m.id, m])), [data.medicines]);
+  const saved = useMemo(() => data.purchases.filter((p) => p.visit_id === visitId), [data.purchases, visitId]);
+  const [lines, setLines] = useState<Line[]>(() =>
+    saved.map((p) => ({ id: p.id, medicineId: p.medicine_id, qty: String(p.qty), rate: String(p.rate) })),
+  );
+  const [droppedNotes, setDroppedNotes] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  if (!visit) return null;
+  const wholesaler = data.wholesalers.find((w) => w.id === visit.wholesaler_id)?.name ?? 'Wholesaler';
+  const notes = data.visit_notes.filter((n) => n.visit_id === visitId && !droppedNotes.includes(n.id));
+  const bad = lines.some((l) => !(Math.round(num(l.qty) ?? 0) > 0) || num(l.rate) == null);
+
+  const save = () => {
+    if (bad) return;
+    const keep = new Set(lines.map((l) => l.id).filter(Boolean));
+    saved.filter((p) => !keep.has(p.id)).forEach((p) => removePurchase(p.id));
+    for (const l of lines) {
+      const qty = Math.round(num(l.qty) ?? 0);
+      const rate = num(l.rate) as number;
+      if (l.id == null) addPurchase(visit, l.medicineId, qty, rate);
+      else {
+        const old = saved.find((p) => p.id === l.id);
+        if (old && (old.qty !== qty || old.rate !== rate)) updatePurchase(l.id, { qty, rate });
+      }
+    }
+    droppedNotes.forEach(removeNote);
+    notify('Visit updated');
+    onClose();
+  };
+
+  if (picking) {
+    return (
+      <Sheet title="Add an item" onClose={() => setPicking(false)} onBack={() => setPicking(false)}>
+        <MedicinePicker
+          exclude={lines.map((l) => l.medicineId)}
+          onPick={(m) => {
+            setLines([...lines, { id: null, medicineId: m.id, qty: '1', rate: m.buy_price != null ? String(m.buy_price) : '' }]);
+            setPicking(false);
+          }}
+        />
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet
+      title={`${wholesaler} · ${new Date(visit.visited_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}
+      onClose={onClose}
+      footer={
+        confirmDelete ? (
+          <div className="btn-row">
+            <button
+              className="btn danger"
+              style={{ flex: 1 }}
+              onClick={() => {
+                removeVisit(visit.id);
+                notify('Visit deleted');
+                onClose();
+              }}
+            >
+              Yes, delete visit
+            </button>
+            <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmDelete(false)}>
+              Keep it
+            </button>
+          </div>
+        ) : (
+          <div className="btn-row">
+            <button className="btn primary" style={{ flex: 1 }} disabled={bad} onClick={save}>
+              Save changes
+            </button>
+            <button className="btn danger" onClick={() => setConfirmDelete(true)}>
+              Delete visit
+            </button>
+          </div>
+        )
+      }
+    >
+      <h3 className="list-heading" style={{ marginTop: 0 }}>
+        Bought
+      </h3>
+      <ul className="list">
+        {lines.map((l, i) => {
+          const m = med.get(l.medicineId);
+          const set = (p: Partial<Line>) => setLines(lines.map((x, j) => (j === i ? { ...x, ...p } : x)));
+          return (
+            <li key={l.id ?? `new-${i}`} className="buy-item">
+              <div className="head">
+                <div className="title" style={{ fontWeight: 650 }}>
+                  {m?.name ?? 'Unknown'}
+                </div>
+                <button
+                  className="icon-btn"
+                  aria-label={`Remove ${m?.name}`}
+                  onClick={() => setLines(lines.filter((_, j) => j !== i))}
+                  style={{ width: 36, height: 36 }}
+                >
+                  <IconX />
+                </button>
+              </div>
+              <div className="fields-2">
+                <label className="field" style={{ margin: 0 }}>
+                  <span>Quantity</span>
+                  <input className="input num" inputMode="numeric" value={l.qty} onChange={(e) => set({ qty: e.target.value })} />
+                </label>
+                <label className="field" style={{ margin: 0 }}>
+                  <span>Rate per {m?.unit ?? 'one'}</span>
+                  <RupeeInput placeholder="0" value={l.rate} onChange={(e) => set({ rate: e.target.value })} />
+                </label>
+              </div>
+            </li>
+          );
+        })}
+        <li>
+          <button className="row row-button" onClick={() => setPicking(true)}>
+            <span className="icon-btn" style={{ color: 'var(--brand)' }}>
+              <IconPlus />
+            </span>
+            <span className="title" style={{ color: 'var(--brand)' }}>
+              Add an item
+            </span>
+          </button>
+        </li>
+      </ul>
+      {bad && <p className="help" style={{ color: 'var(--bad)' }}>Every item needs a quantity and a rate.</p>}
+
+      {notes.length > 0 && (
+        <>
+          <h3 className="list-heading">Noted at this visit</h3>
+          <div className="chips">
+            {notes.map((n) => (
+              <button
+                key={n.id}
+                className="chip"
+                aria-pressed="true"
+                aria-label={`Remove note ${n.medicine_id ? med.get(n.medicine_id)?.name : n.category ?? n.text}`}
+                onClick={() => setDroppedNotes([...droppedNotes, n.id])}
+              >
+                {NOTE_LABEL[n.kind]}: {n.medicine_id ? med.get(n.medicine_id)?.name : n.category ?? n.text}
+                <IconX />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="help">Orders that this visit marked as arrived or ordered stay as they are. Change them in Orders.</p>
+    </Sheet>
   );
 }
 

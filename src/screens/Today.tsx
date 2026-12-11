@@ -8,7 +8,7 @@ import { useStore } from '../lib/store';
 import type { Medicine } from '../lib/types';
 
 export function Today() {
-  const { data, removeSale } = useStore();
+  const { data, removeSale, removeRequest, notify } = useStore();
   const [sheet, setSheet] = useState<'sell' | 'away' | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -104,17 +104,42 @@ export function Today() {
             <div className="empty">Nobody turned away today.</div>
           ) : (
             <ul className="list">
-              {away.map((r) => (
-                <li key={r.id} className="row">
-                  <span className="grow">
-                    <span className="title">{names.get(r.medicine_id)?.name ?? 'Unknown'}</span>
-                    <span className="meta" style={{ display: 'block' }}>
-                      {r.qty} · {r.customer_name ?? (r.will_return ? 'Customer will come back' : 'Did not wait')}
-                    </span>
-                  </span>
-                  <span className="muted small num">{clock(r.created_at)}</span>
-                </li>
-              ))}
+              {away.map((r) => {
+                const m = names.get(r.medicine_id);
+                const open = selected === r.id;
+                return (
+                  <li key={r.id}>
+                    <button className="row row-button" onClick={() => setSelected(open ? null : r.id)} aria-expanded={open}>
+                      <span className="grow">
+                        <span className="title">{m?.name ?? 'Unknown'}</span>
+                        <span className="meta" style={{ display: 'block' }}>
+                          {r.qty} {m?.unit ?? ''}
+                          {r.qty === 1 ? '' : 's'} ·{' '}
+                          {r.customer_name ?? (r.will_return ? 'Customer will come back' : 'Did not wait')}
+                        </span>
+                      </span>
+                      <span className="muted small num">{clock(r.created_at)}</span>
+                    </button>
+                    {open && (
+                      <div className="btn-row" style={{ padding: '0 16px 12px' }}>
+                        <button
+                          className="btn danger small"
+                          onClick={() => {
+                            removeRequest(r.id);
+                            setSelected(null);
+                            notify(`Removed: ${m?.name ?? 'entry'}`);
+                          }}
+                        >
+                          Remove, added by mistake
+                        </button>
+                        <button className="btn small" onClick={() => setSelected(null)}>
+                          Keep
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

@@ -10,6 +10,7 @@ import {
   type RequestStatus,
   type TableName,
   type Tables,
+  type Visit,
   type Wholesaler,
 } from './types';
 
@@ -59,6 +60,14 @@ interface Store {
   removeSale(id: string): void;
   addRequest(r: NewRequest): void;
   setRequestStatus(id: string, status: RequestStatus, wholesalerId?: string | null): void;
+  /** Delete an entry made by mistake (not the same as "not coming", which counts as lost demand). */
+  removeRequest(id: string): void;
+  addPurchase(visit: Visit, medicineId: string, qty: number, rate: number): void;
+  updatePurchase(id: string, p: { qty: number; rate: number }): void;
+  removePurchase(id: string): void;
+  removeNote(id: string): void;
+  /** Delete a visit with what was bought and noted in it. */
+  removeVisit(id: string): void;
   addWholesaler(name: string, phone: string): Wholesaler;
   updateWholesaler(id: string, patch: Partial<Wholesaler>): void;
   finishVisit(d: VisitDraft, toNumber: (v: string) => number | null): void;
@@ -189,6 +198,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         insert('requests', [row]);
       },
       setRequestStatus,
+      removeRequest(id) {
+        setData((d) => ({ ...d, requests: d.requests.filter((r) => r.id !== id) }));
+        db.remove('requests', id);
+      },
+
+      addPurchase(visit, medicineId, qty, rate) {
+        insert('purchases', [
+          {
+            id: uid(),
+            visit_id: visit.id,
+            wholesaler_id: visit.wholesaler_id,
+            medicine_id: medicineId,
+            qty,
+            rate,
+            purchased_at: visit.visited_at,
+          },
+        ]);
+        patch('medicines', medicineId, { buy_price: rate });
+      },
+      updatePurchase(id, p) {
+        const old = data.purchases.find((x) => x.id === id);
+        patch('purchases', id, p);
+        if (old && old.rate !== p.rate) patch('medicines', old.medicine_id, { buy_price: p.rate });
+      },
+      removePurchase(id) {
+        setData((d) => ({ ...d, purchases: d.purchases.filter((x) => x.id !== id) }));
+        db.remove('purchases', id);
+      },
+      removeNote(id) {
+        setData((d) => ({ ...d, visit_notes: d.visit_notes.filter((x) => x.id !== id) }));
+        db.remove('visit_notes', id);
+      },
+      removeVisit(id) {
+        // Children first: the database will not delete a visit that still has rows pointing at it.
+        const purchases = data.purchases.filter((x) => x.visit_id === id).map((x) => x.id);
+        const notes = data.visit_notes.filter((x) => x.visit_id === id).map((x) => x.id);
+        setData((d) => ({
+          ...d,
+          purchases: d.purchases.filter((x) => x.visit_id !== id),
+          visit_notes: d.visit_notes.filter((x) => x.visit_id !== id),
+          visits: d.visits.filter((v) => v.id !== id),
+        }));
+        purchases.forEach((x) => db.remove('purchases', x));
+        notes.forEach((x) => db.remove('visit_notes', x));
+        db.remove('visits', id);
+      },
 
       addWholesaler(name, phone) {
         const row: Wholesaler = { id: uid(), name: name.trim(), phone: phone.trim() || null, created_at: nowIso() };

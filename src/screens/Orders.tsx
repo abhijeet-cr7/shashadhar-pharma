@@ -80,7 +80,8 @@ function useNames() {
 }
 
 function OrderCard({ r }: { r: CustomerRequest }) {
-  const { setRequestStatus, notify } = useStore();
+  const { setRequestStatus, removeRequest, notify } = useStore();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const names = useNames();
   const m = names.med.get(r.medicine_id);
   const days = daysSince(r.created_at);
@@ -146,6 +147,27 @@ function OrderCard({ r }: { r: CustomerRequest }) {
           Not coming
         </button>
       </div>
+      {confirmDelete ? (
+        <div className="btn-row" style={{ marginTop: 8 }}>
+          <span className="muted small grow">Delete this entry completely?</span>
+          <button
+            className="btn danger small"
+            onClick={() => {
+              removeRequest(r.id);
+              notify(`Removed: ${m?.name ?? 'entry'}`);
+            }}
+          >
+            Yes, delete
+          </button>
+          <button className="btn small" onClick={() => setConfirmDelete(false)}>
+            Keep
+          </button>
+        </div>
+      ) : (
+        <button className="link-btn" onClick={() => setConfirmDelete(true)}>
+          Added by mistake?
+        </button>
+      )}
     </section>
   );
 }
