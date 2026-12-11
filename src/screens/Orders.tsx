@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { IconPhone } from '../components/Icons';
-import { ago, daysAgo, daysSince, shortDate, ts } from '../lib/format';
+import { RupeeInput } from '../components/RupeeInput';
+import { Sheet, Stepper } from '../components/Sheet';
+import { ago, daysAgo, daysSince, money, num, price, shortDate, ts } from '../lib/format';
 import { useStore } from '../lib/store';
 import { OPEN_STATUSES, PENDING_STATUSES, type CustomerRequest, type RequestStatus } from '../lib/types';
 
@@ -120,6 +122,7 @@ function useNames() {
 function OrderCard({ r }: { r: CustomerRequest }) {
   const { setRequestStatus, removeRequest, notify } = useStore();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [collecting, setCollecting] = useState(false);
   const names = useNames();
   const m = names.med.get(r.medicine_id);
   const days = daysSince(r.created_at);
@@ -176,7 +179,7 @@ function OrderCard({ r }: { r: CustomerRequest }) {
         {(r.status === 'arrived' || r.status === 'called') && (
           <button
             className={`btn${r.status === 'called' || !r.customer_phone ? ' primary' : ''}`}
-            onClick={() => set('collected', 'Collected. Order closed')}
+            onClick={() => setCollecting(true)}
           >
             Collected
           </button>
@@ -206,6 +209,7 @@ function OrderCard({ r }: { r: CustomerRequest }) {
           Added by mistake?
         </button>
       )}
+      {collecting && <CollectSheet r={r} onClose={() => setCollecting(false)} />}
     </section>
   );
 }
@@ -283,5 +287,65 @@ function StockRow({ asks }: { asks: CustomerRequest[] }) {
         )}
       </div>
     </li>
+  );
+}
+
+/** The customer picked up their order: close it and record the sale for today. */
+function CollectSheet({ r, onClose }: { r: CustomerRequest; onClose(): void }) {
+  const { data, addSale, updateMedicine, setRequestStatus, notify, group } = useStore();
+  const med = data.medicines.find((m) => m.id === r.medicine_id);
+  const [qty, setQty] = useState(r.qty);
+  const [amount, setAmount] = useState('');
+  const [edited, setEdited] = useState(false);
+  const unitPrice = med?.mrp ?? null;
+  const shown = edited ? amount : unitPrice != null ? String(+(unitPrice * qty).toFixed(2)) : amount;
+  const value = num(shown);
+
+  const save = () => {
+    if (value == null) return;
+    // One undo step: the sale and the closed order go back together.
+    group(`Collected: ${med?.name ?? 'order'}`);
+    addSale(r.medicine_id, qty, value);
+    if (med && med.mrp == null && qty > 0) updateMedicine(med.id, { mrp: +(value / qty).toFixed(2) });
+    setRequestStatus(r.id, 'collected');
+    notify(`Collected and sold: ${med?.name ?? 'medicine'} × ${qty}`);
+    onClose();
+  };
+
+  return (
+    <Sheet
+      title="Collected"
+      onClose={onClose}
+      footer={
+        <button className="btn primary block big" onClick={save} disabled={value == null}>
+          Save sale · {value != null ? money(value) : '—'}
+        </button>
+      }
+    >
+      <div className="picked">
+        <div className="grow">
+          <strong>{med?.name ?? 'Medicine'}</strong>
+          <span className="muted small">
+            {r.customer_name ? `${r.customer_name} · ` : ''}
+            {unitPrice != null ? `${price(unitPrice)} per ${med?.unit ?? 'one'}` : 'No price set yet'}
+          </span>
+        </div>
+      </div>
+      <div className="field">
+        <span>How many {med?.unit ?? 'unit'}s did they take</span>
+        <Stepper value={qty} onChange={setQty} />
+      </div>
+      <label className="field">
+        <span>Amount taken</span>
+        <RupeeInput
+          value={shown}
+          onChange={(e) => {
+            setEdited(true);
+            setAmount(e.target.value);
+          }}
+        />
+        <small>Change it if you gave a discount. It is added to today’s sales.</small>
+      </label>
+    </Sheet>
   );
 }
