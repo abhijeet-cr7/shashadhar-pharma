@@ -29,7 +29,7 @@ export function Today() {
         <div className="stat">
           <div className="label">Turned away today</div>
           <div className={`value${away.length ? ' bad' : ''}`}>{away.length}</div>
-          <div className="hint">{away.length ? 'Saved in Orders' : 'No one so far'}</div>
+          <div className="hint">{away.length ? 'In Orders, under Pending' : 'No one so far'}</div>
         </div>
       </div>
 
@@ -115,7 +115,7 @@ export function Today() {
                         <span className="meta" style={{ display: 'block' }}>
                           {r.qty} {m?.unit ?? ''}
                           {r.qty === 1 ? '' : 's'} ·{' '}
-                          {r.customer_name ?? (r.will_return ? 'Customer will come back' : 'Did not wait')}
+                          {r.customer_name ?? (r.will_return ? 'Customer will come back' : 'To get in stock')}
                         </span>
                       </span>
                       <span className="muted small num">{clock(r.created_at)}</span>
@@ -218,7 +218,7 @@ function NotInStockSheet({ onClose }: { onClose(): void }) {
   const { addRequest, notify } = useStore();
   const [med, setMed] = useState<Medicine | null>(null);
   const [qty, setQty] = useState(1);
-  const [willReturn, setWillReturn] = useState<boolean | null>(null);
+  const [willReturn, setWillReturn] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
@@ -235,9 +235,8 @@ function NotInStockSheet({ onClose }: { onClose(): void }) {
   }
 
   const save = () => {
-    if (willReturn == null) return;
     addRequest({ medicineId: med.id, qty, willReturn, name, phone: consent ? phone : '' });
-    notify(willReturn ? `Order saved: ${med.name}` : `Noted: ${med.name}`);
+    notify(willReturn ? `Order saved: ${med.name}` : `Added to Pending: ${med.name}`);
     onClose();
   };
 
@@ -247,32 +246,30 @@ function NotInStockSheet({ onClose }: { onClose(): void }) {
       onClose={onClose}
       onBack={() => setMed(null)}
       footer={
-        <button className="btn primary block big" onClick={save} disabled={willReturn == null}>
-          {willReturn ? 'Save order' : 'Save'}
+        <button className="btn primary block big" onClick={save}>
+          Save
         </button>
       }
     >
       <div className="picked">
         <div className="grow">
           <strong>{med.name}</strong>
-          <span className="muted small">Customer asked for it</span>
+          <span className="muted small">Goes to Orders, under Pending</span>
         </div>
       </div>
       <div className="field">
         <span>How many {med.unit}s</span>
         <Stepper value={qty} onChange={setQty} />
       </div>
-      <div className="field">
-        <span>Will the customer come back for it?</span>
-        <div className="choice">
-          <button type="button" aria-pressed={willReturn === true} onClick={() => setWillReturn(true)}>
-            Yes, get it for them
-          </button>
-          <button type="button" aria-pressed={willReturn === false} onClick={() => setWillReturn(false)}>
-            No, just note it
-          </button>
-        </div>
-      </div>
+      <label className="check">
+        <input type="checkbox" checked={willReturn} onChange={(e) => setWillReturn(e.target.checked)} />
+        <span>
+          Customer will come back for it
+          <span className="muted small" style={{ display: 'block' }}>
+            Tick to note who, so you can call them when it arrives.
+          </span>
+        </span>
+      </label>
       {willReturn && (
         <>
           <label className="field">

@@ -4,7 +4,7 @@ import { IconCross, IconOrders, IconRedo, IconRupee, IconSettings, IconToday, Ic
 import { db } from './lib/db';
 import { longDate } from './lib/format';
 import { StoreProvider, useStore } from './lib/store';
-import { OPEN_STATUSES } from './lib/types';
+import { PENDING_STATUSES } from './lib/types';
 import { Area } from './screens/Area';
 import { Money } from './screens/Money';
 import { Orders } from './screens/Orders';
@@ -67,7 +67,10 @@ function Shell() {
     return () => window.clearInterval(id);
   }, []);
 
-  const openOrders = data.requests.filter((r) => OPEN_STATUSES.includes(r.status)).length;
+  // Same count as the Pending tab: each customer order, plus each medicine to get in stock.
+  const openOrders =
+    data.requests.filter((r) => PENDING_STATUSES.includes(r.status) && r.status !== 'noted').length +
+    new Set(data.requests.filter((r) => r.status === 'noted').map((r) => r.medicine_id)).size;
   const syncState = syncError ? 'error' : pending > 0 || loadError ? 'waiting' : '';
   const syncText = db.mode === 'local' ? 'This device only' : syncError ? 'Not saved' : pending > 0 ? `${pending} waiting` : loadError ? 'Offline' : 'Saved';
 

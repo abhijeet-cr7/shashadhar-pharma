@@ -38,13 +38,18 @@ create table if not exists requests (
   customer_phone  text,                -- cleared when the order is closed
   will_return     boolean not null default false,
   status          text not null check (status in
-                    ('waiting','ordered','arrived','called','collected','lost','noted')),
+                    ('waiting','ordered','arrived','called','collected','lost','noted','stocked')),
   wholesaler_id   uuid references wholesalers(id),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
 create index if not exists requests_created_at_idx on requests (created_at);
 create index if not exists requests_status_idx on requests (status);
+-- noted = customer did not wait; stocked = that medicine is now on the shelf (entry closed).
+-- Kept here so running this file again also updates a database made with an older version.
+alter table requests drop constraint if exists requests_status_check;
+alter table requests add constraint requests_status_check check (status in
+  ('waiting','ordered','arrived','called','collected','lost','noted','stocked'));
 
 create table if not exists visits (
   id             uuid primary key,

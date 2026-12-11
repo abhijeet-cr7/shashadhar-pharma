@@ -24,10 +24,11 @@ export interface Sale {
 }
 
 /**
- * waiting → ordered → arrived → called → collected, or lost.
+ * A customer who will come back: waiting → ordered → arrived → called → collected, or lost.
+ * A customer who left: noted → stocked (the medicine is on the shelf now).
  * noted = the customer did not wait; kept only as demand data.
  */
-export type RequestStatus = 'waiting' | 'ordered' | 'arrived' | 'called' | 'collected' | 'lost' | 'noted';
+export type RequestStatus = 'waiting' | 'ordered' | 'arrived' | 'called' | 'collected' | 'lost' | 'noted' | 'stocked';
 
 export interface CustomerRequest {
   id: string;
@@ -97,4 +98,7 @@ export const emptyData = (): AppData => ({
   visit_notes: [],
 });
 
+/** Customer orders still to be sorted out. */
 export const OPEN_STATUSES: RequestStatus[] = ['waiting', 'ordered', 'arrived', 'called'];
+/** Everything on the Pending list: customer orders, plus medicines to get in stock. */
+export const PENDING_STATUSES: RequestStatus[] = [...OPEN_STATUSES, 'noted'];

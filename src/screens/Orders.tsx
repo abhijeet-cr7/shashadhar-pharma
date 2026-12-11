@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { IconPhone } from '../components/Icons';
 import { ago, daysAgo, daysSince, shortDate, ts } from '../lib/format';
 import { useStore } from '../lib/store';
-import { OPEN_STATUSES, type CustomerRequest, type RequestStatus } from '../lib/types';
+import { OPEN_STATUSES, PENDING_STATUSES, type CustomerRequest, type RequestStatus } from '../lib/types';
 
 const STATUS_LABEL: Record<RequestStatus, string> = {
   waiting: 'Waiting',
@@ -11,7 +11,8 @@ const STATUS_LABEL: Record<RequestStatus, string> = {
   called: 'Customer called',
   collected: 'Collected',
   lost: 'Not collected',
-  noted: 'Did not wait',
+  noted: 'To get in stock',
+  stocked: 'Now in stock',
 };
 
 export function Orders() {
@@ -21,9 +22,20 @@ export function Orders() {
   const open = data.requests
     .filter((r) => OPEN_STATUSES.includes(r.status))
     .sort((a, b) => ts(a.created_at) - ts(b.created_at));
+  // Customers who did not wait: the medicine just needs to be in stock next time.
+  const toStock = useMemo(() => {
+    const groups = new Map<string, CustomerRequest[]>();
+    for (const r of data.requests.filter((x) => x.status === 'noted')) {
+      groups.set(r.medicine_id, [...(groups.get(r.medicine_id) ?? []), r]);
+    }
+    // Newest ask first, inside each group and between groups.
+    return [...groups.values()]
+      .map((g) => g.sort((a, b) => ts(b.created_at) - ts(a.created_at)))
+      .sort((a, b) => ts(b[0].created_at) - ts(a[0].created_at));
+  }, [data.requests]);
   const since = daysAgo(30).getTime();
   const closed = data.requests
-    .filter((r) => !OPEN_STATUSES.includes(r.status) && ts(r.updated_at) >= since)
+    .filter((r) => !PENDING_STATUSES.includes(r.status) && ts(r.updated_at) >= since)
     .sort((a, b) => ts(b.updated_at) - ts(a.updated_at));
 
   return (
@@ -33,7 +45,7 @@ export function Orders() {
 
       <div className="segmented" role="group" aria-label="Show">
         <button aria-pressed={tab === 'open'} onClick={() => setTab('open')}>
-          Pending ({open.length})
+          Pending ({open.length + toStock.length})
         </button>
         <button aria-pressed={tab === 'closed'} onClick={() => setTab('closed')}>
           Closed, last 30 days
@@ -41,17 +53,43 @@ export function Orders() {
       </div>
 
       {tab === 'open' ? (
-        open.length === 0 ? (
+        open.length + toStock.length === 0 ? (
           <div className="panel empty">
-            <strong>No pending orders</strong>
-            When a customer will come back for a medicine, tap Not in stock on the Today screen.
+            <strong>Nothing pending</strong>
+            When a medicine is not in stock, tap Not in stock on the Today screen.
           </div>
         ) : (
-          <div className="orders-grid">
-            {open.map((r) => (
-              <OrderCard key={r.id} r={r} />
-            ))}
-          </div>
+          <>
+            {open.length > 0 && (
+              <>
+                <h2 className="group-title">
+                  Customers coming back <span className="muted">({open.length})</span>
+                </h2>
+                <div className="orders-grid">
+                  {open.map((r) => (
+                    <OrderCard key={r.id} r={r} />
+                  ))}
+                </div>
+              </>
+            )}
+            {toStock.length > 0 && (
+              <>
+                <h2 className="group-title">
+                  Get it in stock <span className="muted">({toStock.length})</span>
+                </h2>
+                <p className="muted small" style={{ margin: '-4px 0 10px' }}>
+                  Customers asked and left. Tap Now in stock once it is on the shelf.
+                </p>
+                <section className="panel">
+                  <ul className="list">
+                    {toStock.map((g) => (
+                      <StockRow key={g[0].medicine_id} asks={g} />
+                    ))}
+                  </ul>
+                </section>
+              </>
+            )}
+          </>
         )
       ) : closed.length === 0 ? (
         <div className="panel empty">Nothing closed in the last 30 days.</div>
@@ -174,7 +212,7 @@ function OrderCard({ r }: { r: CustomerRequest }) {
 
 function ClosedRow({ r }: { r: CustomerRequest }) {
   const names = useNames();
-  const tone = r.status === 'collected' ? 'good' : r.status === 'lost' ? 'bad' : '';
+  const tone = r.status === 'collected' || r.status === 'stocked' ? 'good' : r.status === 'lost' ? 'bad' : '';
   return (
     <li className="row">
       <span className="grow">
@@ -186,6 +224,64 @@ function ClosedRow({ r }: { r: CustomerRequest }) {
         </span>
       </span>
       <span className={`tag ${tone}`}>{STATUS_LABEL[r.status]}</span>
+    </li>
+  );
+}
+
+/** A medicine customers asked for and did not wait for (newest ask first). */
+function StockRow({ asks }: { asks: CustomerRequest[] }) {
+  const { setRequestStatus, removeRequest, notify, group } = useStore();
+  const names = useNames();
+  const m = names.med.get(asks[0].medicine_id);
+  const [mistake, setMistake] = useState(false);
+  const units = asks.reduce((sum, r) => sum + r.qty, 0);
+  return (
+    <li className="stock-row">
+      <div className="row" style={{ paddingBottom: 6 }}>
+        <span className="grow">
+          <span className="title">{m?.name ?? 'Unknown'}</span>
+          <span className="meta" style={{ display: 'block' }}>
+            {asks.length === 1 ? 'Asked once' : `Asked ${asks.length} times`} · {units} {m?.unit ?? ''}
+            {units === 1 ? '' : 's'} · last {ago(asks[0].created_at)}
+          </span>
+        </span>
+        <button
+          className="btn small"
+          onClick={() => {
+            group(`${m?.name ?? 'Medicine'}: now in stock`);
+            asks.forEach((r) => setRequestStatus(r.id, 'stocked'));
+            notify(`${m?.name ?? 'Medicine'}: now in stock`);
+          }}
+        >
+          Now in stock
+        </button>
+      </div>
+      <div style={{ padding: '0 16px 10px' }}>
+        {mistake ? (
+          <div className="btn-row">
+            <span className="muted small grow">
+              {asks.length === 1 ? 'Delete this entry?' : 'Delete the latest of these entries?'}
+            </span>
+            <button
+              className="btn danger small"
+              onClick={() => {
+                removeRequest(asks[0].id);
+                setMistake(false);
+                notify(`Removed: ${m?.name ?? 'entry'}`);
+              }}
+            >
+              Yes, delete
+            </button>
+            <button className="btn small" onClick={() => setMistake(false)}>
+              Keep
+            </button>
+          </div>
+        ) : (
+          <button className="link-btn" style={{ marginTop: 0 }} onClick={() => setMistake(true)}>
+            Added by mistake?
+          </button>
+        )}
+      </div>
     </li>
   );
 }

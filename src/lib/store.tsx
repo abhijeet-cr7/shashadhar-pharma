@@ -249,7 +249,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     function setRequestStatus(id: string, status: RequestStatus, wholesalerId?: string | null) {
       const r = data.requests.find((x) => x.id === id);
-      begin(`Order marked ${status}: ${r ? medName(r.medicine_id) : 'order'}`);
+      const word: Partial<Record<RequestStatus, string>> = { lost: 'not coming', called: 'called', stocked: 'now in stock' };
+      begin(`${r ? medName(r.medicine_id) : 'Order'}: ${word[status] ?? status}`);
       const p: Partial<CustomerRequest> = { status, updated_at: nowIso() };
       if (wholesalerId !== undefined) p.wholesaler_id = wholesalerId;
       // Personal details are not kept once the order is closed.

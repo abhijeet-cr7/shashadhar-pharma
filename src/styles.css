@@ -171,6 +171,8 @@ button { cursor: pointer; }
 .btn.block { width: 100%; }
 .btn.big { min-height: 64px; font-size: 1.0625rem; border-radius: var(--radius); }
 .btn-row .grow { flex: 1; min-width: 0; align-self: center; }
+.group-title { margin: 18px 0 10px; font-size: 1rem; font-weight: 650; }
+.group-title:first-of-type { margin-top: 4px; }
 .link-btn {
   display: inline-block; margin-top: 6px; padding: 6px 0; border: 0; background: none;
   color: var(--ink-3); font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 2px;
