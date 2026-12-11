@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { IconPlus, IconTruck, IconX } from '../components/Icons';
 import { MedicinePicker } from '../components/MedicinePicker';
 import { Sheet } from '../components/Sheet';
+import { WholesalerSheet } from '../components/WholesalerSheet';
 import { shoppingList } from '../lib/calc';
 import { ago, daysAgo, num, plural, ts, uid } from '../lib/format';
 import { useStore, type VisitDraft } from '../lib/store';
@@ -75,6 +76,7 @@ function ChooseWholesaler({ onStart }: { onStart(w: Wholesaler): void }) {
   const { data, addWholesaler } = useStore();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingW, setEditingW] = useState<Wholesaler | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const waiting = shoppingList(data.requests, data.medicines);
@@ -102,7 +104,7 @@ function ChooseWholesaler({ onStart }: { onStart(w: Wholesaler): void }) {
           {[...data.wholesalers]
             .sort((a, b) => a.name.localeCompare(b.name))
             .map((w) => (
-              <li key={w.id}>
+              <li key={w.id} className="row-with-action">
                 <button className="row row-button" onClick={() => onStart(w)}>
                   <span className="icon-btn" style={{ color: 'var(--brand)' }}>
                     <IconTruck />
@@ -116,6 +118,9 @@ function ChooseWholesaler({ onStart }: { onStart(w: Wholesaler): void }) {
                     )}
                   </span>
                   <span className="muted small">Start</span>
+                </button>
+                <button className="side-action" onClick={() => setEditingW(w)} aria-label={`Edit or delete ${w.name}`}>
+                  Edit
                 </button>
               </li>
             ))}
@@ -161,6 +166,7 @@ function ChooseWholesaler({ onStart }: { onStart(w: Wholesaler): void }) {
         </section>
       )}
 
+      {editingW && <WholesalerSheet w={editingW} onClose={() => setEditingW(null)} />}
       {editing && <EditVisitSheet visitId={editing} onClose={() => setEditing(null)} />}
 
       {adding && (
@@ -227,6 +233,7 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
     .filter((m): m is NonNullable<typeof m> => !!m && m.buy_price == null && !covered.has(m.id));
 
   const finish = () => {
+    if (!wholesaler) return;
     finishVisit(draft, num);
     setDraft(null);
     notify('Visit saved');
@@ -244,6 +251,12 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
           Cancel visit
         </button>
       </div>
+
+      {!wholesaler && (
+        <div className="note-box" style={{ marginBottom: 12 }}>
+          This wholesaler was deleted. Tap Undo at the top to bring them back, or cancel this visit.
+        </div>
+      )}
 
       {list.length > 0 && (
         <div className="visit-section">
@@ -480,7 +493,7 @@ function ActiveVisit({ draft, setDraft }: { draft: VisitDraft; setDraft(d: Visit
       </div>
 
       <div className="sticky-foot">
-        <button className="btn primary block big" onClick={finish}>
+        <button className="btn primary block big" onClick={finish} disabled={!wholesaler}>
           Finish visit
         </button>
       </div>

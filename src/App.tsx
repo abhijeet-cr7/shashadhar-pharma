@@ -45,7 +45,10 @@ export function App() {
 }
 
 function Shell() {
-  const { data, loading, loadError, pending, syncError, toast, undo, redo, undoLabel, redoLabel } = useStore();
+  const { data, loading, loadError, pending, syncError, toast, toastAt, undo, redo, undoLabel, redoLabel, undoAt } = useStore();
+  // The toast after a change offers Undo; the toast after an undo offers Redo.
+  const toastUndo = !!toast && undoAt != null && Math.abs(toastAt - undoAt) < 1500 && !/^(Undone|Redone)/.test(toast);
+  const toastRedo = !!toast && toast.startsWith('Undone') && !!redoLabel;
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('tab') as Tab | null) ?? 'today');
   const [shopName, setShopNameState] = useState(() => localStorage.getItem(SHOP_KEY) ?? 'My Medical Store');
   const setShopName = (s: string) => {
@@ -103,6 +106,7 @@ function Shell() {
               title={undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
             >
               <IconUndo />
+              <span className="history-text">Undo</span>
             </button>
             <button
               className="icon-btn"
@@ -112,6 +116,7 @@ function Shell() {
               title={redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
             >
               <IconRedo />
+              <span className="history-text">Redo</span>
             </button>
           </div>
           <button
@@ -145,7 +150,17 @@ function Shell() {
 
       {toast && (
         <div className="toast" role="status">
-          {toast}
+          <span>{toast}</span>
+          {toastUndo && (
+            <button className="toast-action" onClick={undo}>
+              Undo
+            </button>
+          )}
+          {toastRedo && (
+            <button className="toast-action" onClick={redo}>
+              Redo
+            </button>
+          )}
         </div>
       )}
     </div>

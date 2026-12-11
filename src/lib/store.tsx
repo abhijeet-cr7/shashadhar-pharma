@@ -52,6 +52,8 @@ interface Store {
   pending: number;
   syncError: string | null;
   toast: string | null;
+  /** When the toast appeared (ms), to tell whether it belongs to the latest undo step. */
+  toastAt: number;
   notify(msg: string): void;
   reload(): Promise<void>;
   addMedicine(m: NewMedicine): Medicine;
@@ -70,10 +72,14 @@ interface Store {
   removeVisit(id: string): void;
   addWholesaler(name: string, phone: string): Wholesaler;
   updateWholesaler(id: string, patch: Partial<Wholesaler>): void;
+  /** Delete a wholesaler with their visits; orders that named them keep going without the name. */
+  removeWholesaler(id: string): void;
   finishVisit(d: VisitDraft, toNumber: (v: string) => number | null): void;
   replaceAll(d: AppData): void;
   /** What the undo / redo buttons would do next, or null when there is nothing. */
   undoLabel: string | null;
+  /** When the latest undo step was made (ms). */
+  undoAt: number | null;
   redoLabel: string | null;
   undo(): void;
   redo(): void;
@@ -92,6 +98,7 @@ type Change =
 /** Everything one tap did (a sale, a finished visit…), undone or redone together. */
 interface HistoryEntry {
   label: string;
+  at: number;
   changes: Change[];
 }
 
@@ -111,6 +118,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sync, setSync] = useState({ pending: db.pendingCount(), error: db.lastError() });
   const [toast, setToast] = useState<string | null>(null);
+  const [toastAt, setToastAt] = useState(0);
   const toastTimer = useRef<number | undefined>(undefined);
   const [history, setHistory] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
   /** The entry being filled by the current tap; closed at the end of it. */
@@ -118,8 +126,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
+    setToastAt(Date.now());
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    // Long enough to reach the Undo button inside it.
+    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
   }, []);
 
   useEffect(() => db.subscribe(() => setSync({ pending: db.pendingCount(), error: db.lastError() })), []);
@@ -190,7 +200,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
      */
     function begin(label: string) {
       if (openEntry.current) return;
-      const entry: HistoryEntry = { label, changes: [] };
+      const entry: HistoryEntry = { label, at: Date.now(), changes: [] };
       openEntry.current = entry;
       queueMicrotask(() => {
         openEntry.current = null;
@@ -260,11 +270,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       pending: sync.pending,
       syncError: sync.error,
       toast,
+      toastAt,
       notify,
       reload,
 
       group: begin,
       undoLabel: undoTop?.label ?? null,
+      undoAt: undoTop?.at ?? null,
       redoLabel: redoTop?.label ?? null,
       undo() {
         if (!undoTop) return;
@@ -372,6 +384,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         begin('Changed a wholesaler');
         patch('wholesalers', id, p);
       },
+      removeWholesaler(id) {
+        begin(`Deleted wholesaler ${data.wholesalers.find((w) => w.id === id)?.name ?? ''}`.trim());
+        // Orders keep going; they just no longer say which wholesaler was sending them.
+        data.requests.filter((r) => r.wholesaler_id === id).forEach((r) => patch('requests', r.id, { wholesaler_id: null }));
+        // Linked rows first: the database will not delete a row that others still point at.
+        for (const v of data.visits.filter((x) => x.wholesaler_id === id)) {
+          data.purchases.filter((x) => x.visit_id === v.id).forEach((x) => remove('purchases', x.id));
+          data.visit_notes.filter((x) => x.visit_id === v.id).forEach((x) => remove('visit_notes', x.id));
+          remove('visits', v.id);
+        }
+        // Anything else of theirs not tied to a visit.
+        data.purchases.filter((x) => x.wholesaler_id === id && !data.visits.some((v) => v.id === x.visit_id)).forEach((x) => remove('purchases', x.id));
+        data.visit_notes.filter((x) => x.wholesaler_id === id && !data.visits.some((v) => v.id === x.visit_id)).forEach((x) => remove('visit_notes', x.id));
+        remove('wholesalers', id);
+      },
 
       finishVisit(d, toNumber) {
         const now = nowIso();
@@ -444,7 +471,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setData(d);
       },
     };
-  }, [data, loading, loadError, sync, toast, notify, reload, history]);
+  }, [data, loading, loadError, sync, toast, toastAt, notify, reload, history]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

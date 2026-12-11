@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { MedicineEditSheet } from '../components/MedicineEditSheet';
 import { SearchBox } from '../components/MedicinePicker';
 import { Sheet } from '../components/Sheet';
+import { WholesalerSheet } from '../components/WholesalerSheet';
 import { searchMedicines } from '../lib/calc';
 import { db, replaceLocalData } from '../lib/db';
 import { price } from '../lib/format';
@@ -107,6 +108,9 @@ export function Settings({ shopName, setShopName }: { shopName: string; setShopN
                     <button className="row row-button" onClick={() => setEditingW(w)}>
                       <span className="grow title">{w.name}</span>
                       <span className="muted small num">{w.phone ?? ''}</span>
+                      <span className="small" style={{ color: 'var(--brand)', marginLeft: 12 }}>
+                        Edit
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -198,39 +202,5 @@ export function Settings({ shopName, setShopName }: { shopName: string; setShopN
         </Sheet>
       )}
     </div>
-  );
-}
-
-function WholesalerSheet({ w, onClose }: { w: Wholesaler; onClose(): void }) {
-  const { updateWholesaler, notify } = useStore();
-  const [name, setName] = useState(w.name);
-  const [phone, setPhone] = useState(w.phone ?? '');
-  return (
-    <Sheet
-      title="Edit wholesaler"
-      onClose={onClose}
-      footer={
-        <button
-          className="btn primary block big"
-          disabled={!name.trim()}
-          onClick={() => {
-            updateWholesaler(w.id, { name: name.trim(), phone: phone.trim() || null });
-            notify('Saved');
-            onClose();
-          }}
-        >
-          Save
-        </button>
-      }
-    >
-      <label className="field">
-        <span>Name</span>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Phone</span>
-        <input className="input num" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      </label>
-    </Sheet>
   );
 }
