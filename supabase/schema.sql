@@ -78,6 +78,7 @@ create table if not exists visit_notes (
 create index if not exists visit_notes_created_at_idx on visit_notes (created_at);
 
 -- Only signed-in users (your dad's account) can read or write anything.
+grant usage on schema public to authenticated;
 do $$
 declare t text;
 begin
@@ -86,5 +87,8 @@ begin
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "signed in users" on %I', t);
     execute format('create policy "signed in users" on %I for all to authenticated using (true) with check (true)', t);
+    -- Table access for signed-in users only; the public (anon) key alone can do nothing.
+    execute format('grant select, insert, update, delete on %I to authenticated', t);
+    execute format('revoke all on %I from anon', t);
   end loop;
 end $$;
